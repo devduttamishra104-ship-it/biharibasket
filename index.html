@@ -165,12 +165,11 @@ async function loadOrders(){if(!user){orders=[];return}const {data,error}=await 
 async function loadProducts(){
  $("#grid").textContent="Loading products...";
  try{
-  const {data,error}=await db.from("products").select("id,name,description,price,stock,image_url,categories(name)").order("id");
+  const {data,error}=await db.from("products").select("id,name,description,price,stock,image_url").order("id");
   if(error)throw error;
   if(!data||!data.length)throw new Error("No products returned from database");
   data.forEach(x=>{
-   const relation=Array.isArray(x.categories)?x.categories[0]:x.categories;
-   const c=relation?.name||(/sattu/i.test(x.name)?"Sattu":/makhana/i.test(x.name)?"Makhana":/thekua/i.test(x.name)?"Thekua":"All");
+   const c=/sattu/i.test(x.name)?"Sattu":/makhana/i.test(x.name)?"Makhana":/thekua/i.test(x.name)?"Thekua":"All";
    const kind=INFO[x.name]||c.toLowerCase();
    P[x.id]=[esc(x.name),c,kind,esc(x.description||""),Number(x.price),Number(x.stock),esc(x.image_url||"")];
   });
