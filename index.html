@@ -176,7 +176,7 @@ async function loadProducts(){
   products();count();
  }catch(e){
   console.error("BihariBasket product loading failed:",e);
-  $("#grid").innerHTML="<p>Products could not load. Please refresh the page.</p>";
+  $("#grid").innerHTML="<p>Products could not load: "+esc(e.message||String(e))+"</p>";
  }
 }
 loadProducts();db.auth.getSession().then(({data,error})=>{if(!error)setUser(data.session)});
