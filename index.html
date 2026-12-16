@@ -100,7 +100,7 @@ form{display:grid;gap:10px}
   <div class="filters" id="filters"></div>
   <div class="grid" id="grid"></div>
 </main>
-<footer>BihariBasket. Demo website, we are not taking real orders yet.</footer>
+<footer>BihariBasket · Orders are subject to payment confirmation and delivery availability.</footer>
 
 <div id="shade"></div>
 <aside id="drawer">
@@ -110,161 +110,60 @@ form{display:grid;gap:10px}
 <div id="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
 <script>
-const MAX = 500; // maximum grams of one product in one order
-const EMAIL = "devduttamishra104@gmail.com";
-const SB_URL = "https://wymusqzkcggndcorwiez.supabase.co";
-// The publishable key is safe to show. NEVER put a secret key in this file.
-const SB_KEY = "sb_publishable_TYGjcnaa1SAf-xYQbOExLw_RmWMpgoU";
-const db = window.supabase ? window.supabase.createClient(SB_URL, SB_KEY) : null;
-const P = []; // filled from the database, position = product id
-// picture name and backup description for each product
-const INFO = {
-  "Chana Sattu": ["sattu","Roasted gram flour for sharbat and litti."],
-  "Jau Chana Sattu": ["jau","Barley and gram mix, a summer favourite."],
-  "Plain Makhana": ["makhana","Light fox nuts, ready to roast."],
-  "Masala Makhana": ["masala","Roasted and spiced for snacking."],
-  "Gud Thekua": ["thekua","Crisp wheat and jaggery sweet."],
-  "Coconut Thekua": ["coconut","Thekua with coconut and fennel."]
+const EMAIL="devduttamishra104@gmail.com",UPI="6203971106@fam",URL="https://wymusqzkcggndcorwiez.supabase.co",KEY="sb_publishable_TYGjcnaa1SAf-xYQbOExLw_RMWMpgoU";
+const db=supabase.createClient(URL,KEY),P=[],INFO={"Chana Sattu":"sattu","Jau Chana Sattu":"jau","Plain Makhana":"makhana","Masala Makhana":"masala","Gud Thekua":"thekua","Coconut Thekua":"coconut"};
+const $=s=>document.querySelector(s),esc=s=>String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}},save=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+let cart=load("bb_cart2",{}),user=null,address=null,orders=[],activePayment=null,category="All",view="menu",timer;
+const cost=(i,g)=>Math.round(P[i][4]*g/500),total=()=>Object.entries(cart).reduce((s,[i,g])=>s+cost(i,g),0);
+function toast(s){$("#toast").textContent=s;$("#toast").style.display="block";clearTimeout(timer);timer=setTimeout(()=>$("#toast").style.display="none",3000)}
+function count(){$("#count").textContent=Object.keys(cart).length}
+function products(){
+ const w=$("#search").value.toLowerCase().trim();
+ $("#filters").innerHTML=["All","Sattu","Makhana","Thekua"].map(c=>'<button data-cat="'+c+'" class="'+(category===c?"on":"")+'">'+c+'</button>').join("");
+ $("#grid").innerHTML=Object.entries(P).map(([id,p])=>{if(!p||(category!=="All"&&p[1]!==category)||!(p[0]+" "+p[1]).toLowerCase().includes(w))return "";const i=Number(id);return '<article class="card"><div class="pic"><svg viewBox="0 0 120 100"><use href="#art-'+p[2]+'"/></svg><img src="'+(p[6]||p[2]+".jpg")+'" onerror="this.remove()"></div><h3>'+p[0]+'</h3><p>'+p[3]+'</p><div class="price" id="price'+i+'">₹'+cost(i,500)+'</div><select id="g'+i+'" data-i="'+i+'"><option value="100">100 g</option><option value="250">250 g</option><option value="500" selected>500 g</option></select><button data-add="'+i+'">Add to cart</button></article>'}).join("")||"<p>No products found.</p>";
+}
+const field=(n,l,v,e)=>'<label>'+l+'<input name="'+n+'" value="'+esc(v)+'" required '+(e||"")+'></label>';
+const views={
+ menu:()=>["Menu",'<p>Namaste '+(user?esc(user.name):"")+'</p><button class="item" data-view="login">Login / My account</button><button class="item" data-view="address">My address</button><button class="item" data-view="orders">My orders</button><button class="item" data-view="help">Help</button><a class="item" href="mailto:'+EMAIL+'">'+EMAIL+'</a>'],
+ login:()=>["Login",user?'<p>'+esc(user.email)+'</p><button data-logout>Log out</button>':'<form data-form="login">'+field("email","Email","","type=email")+field("password","Password","","type=password")+'<button>Log in</button></form><hr><form data-form="signup">'+field("name","Name","")+field("email","Email","","type=email")+field("password","Password (8+ characters)","","type=password minlength=8")+'<button>Sign up</button></form>'],
+ address:()=>["My address",!user?'<button data-view="login">Log in first</button>':'<form data-form="address">'+field("name","Name",address?.name||user.name)+field("mobile","Mobile",address?.mobile,'inputmode=numeric pattern="[6-9][0-9]{9}" maxlength=10')+field("street","House / street",address?.street)+field("city","City",address?.city)+field("state","State",address?.state)+field("pin","PIN",address?.pin,'inputmode=numeric pattern="[1-9][0-9]{5}" maxlength=6')+'<button>Save address</button></form>'],
+ cart:()=>["Cart",Object.keys(cart).length?Object.entries(cart).map(([i,g])=>'<div class="item">'+esc(P[i]?.[0])+' · '+g+' g · ₹'+cost(i,g)+' <button data-remove="'+i+'">Remove</button></div>').join("")+'<h3>Total ₹'+total()+'</h3><button data-order="COD">Cash on Delivery</button><button data-order="UPI">FamPay UPI</button>':"<p>Cart is empty.</p>"],
+ orders:()=>["My orders",orders.map(o=>'<div class="item"><b>Order #'+o.id+'</b><br>'+new Date(o.created_at).toLocaleString("en-IN")+'<br>'+(o.order_items||[]).map(x=>esc(x.products?.name)+" · "+x.grams+" g · ₹"+x.price).join("<br>")+'<br>Total ₹'+o.total+'<br>'+esc(o.status)+' · '+esc(o.payment_method)+' · '+esc(o.payment_status)+(o.payment_method==="UPI"&&o.payment_status==="Pending"?'<form data-form="utr" data-id="'+o.id+'"><label>UPI reference / UTR<input name="utr" required minlength=6 maxlength=30></label><button>Submit reference</button></form>':"")+'</div>').join("")||"<p>No orders yet.</p>"],
+ payment:()=>["FamPay UPI",'<div class="item">Order #'+activePayment.order_id+'<br>Amount ₹'+Number(activePayment.total).toFixed(2)+'<br>UPI ID <b>'+UPI+'</b><canvas id="upiQr"></canvas><a id="upiLink">Open UPI app</a><p>Payment remains Pending until the account holder checks the actual payment.</p><button data-view="orders">My orders</button></div>'],
+ help:()=>["Help",'<p>COD and FamPay UPI are available. UPI payment is manually verified.</p><a href="mailto:'+EMAIL+'">'+EMAIL+'</a>']
 };
-const $ = s => document.querySelector(s);
-const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
-const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
-// stops typed text from running as code
-const esc = t => String(t || "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const cost = (i, g) => Math.round(P[i][4] * g / 500);
-let cart = {}, user = null, address = null, orders = load("bb_orders", []);
-let category = "All", view = "menu", timer;
-
-function toast(m) {
-  $("#toast").textContent = m;
-  $("#toast").style.display = "block";
-  clearTimeout(timer);
-  timer = setTimeout(() => $("#toast").style.display = "none", 2000);
-}
-
-function products() {
-  const word = $("#search").value.trim().toLowerCase();
-  $("#filters").innerHTML = ["All","Sattu","Makhana","Thekua"].map(c => `<button data-cat="${c}" class="${c === category ? "on" : ""}">${c}</button>`).join("");
-  $("#grid").innerHTML = P.map((p, i) => (category !== "All" && p[1] !== category) || !(p[0] + p[1]).toLowerCase().includes(word) ? "" : `
-    <article class="card"><div class="pic"><svg viewBox="0 0 120 100" role="img" aria-label="${p[0]}"><use href="#art-${p[2]}"/></svg><img src="${p[6] || p[2] + ".jpg"}" alt="${p[0]}" onerror="this.remove()"></div><h3>${p[0]}</h3><p>${p[3]}</p>
-    <div class="price" id="price${i}">₹${cost(i, 500)}</div>
-    <select id="g${i}" data-i="${i}" aria-label="Weight"><option value="100">100 g</option><option value="250">250 g</option><option value="500" selected>500 g</option></select>
-    ${p[5] < 100 ? "<button disabled>Out of stock</button>" : `<button data-add="${i}">Add to cart</button>`}</article>`).join("") || "<p>No products found.</p>";
-}
-
-const field = (name, label, value, extra = "") => `<label>${label}<input name="${name}" value="${esc(value)}" required ${extra}></label>`;
-const total = () => Object.entries(cart).reduce((s, [i, g]) => s + cost(i, g), 0);
-
-const views = {
-  menu: () => ["Menu", `<p>Namaste${user ? ", " + esc(user.name) : ""}!</p>
-    <button class="item" data-view="login">👤 ${user ? "My account" : "Login / Sign up"}</button>
-    <button class="item" data-view="address">🏠 My address</button>
-    <button class="item" data-view="orders">📦 My orders</button>
-    <hr><button class="item" data-view="help">❓ Help</button>
-    <a class="item" href="mailto:${EMAIL}?subject=BihariBasket%20support">✉️ Customer care<br>${EMAIL}</a>`],
-  login: () => ["Login", user ? `<p>Logged in as<br><b>${esc(user.email)}</b></p><button data-logout>Log out</button>` : `<h3>Log in</h3><form data-form="login">${field("email", "Email", "", 'type="email"')}${field("password", "Password", "", 'type="password"')}<button>Log in</button></form>
-    <hr><h3>New here? Sign up</h3><form data-form="signup">${field("name", "Name", "")}${field("email", "Email", "", 'type="email"')}${field("password", "Password (8+ characters)", "", 'type="password" minlength="8"')}<button>Create account</button></form>`],
-  address: () => ["My address", !user ? '<p>Please log in first.</p><button data-view="login">Log in</button>' : `<form data-form="address">${field("name", "Full name", address?.name || user.name)}${field("mobile", "Mobile number", address?.mobile, 'inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10"')}${field("street", "House, street, area", address?.street)}${field("city", "City", address?.city)}${field("state", "State", address?.state)}${field("pin", "PIN code", address?.pin, 'inputmode="numeric" pattern="[1-9][0-9]{5}" maxlength="6"')}<button>Save address</button></form>`],
-  cart: () => ["Your cart", Object.keys(cart).length ? Object.entries(cart).map(([i, g]) => `<div class="item">${P[i][0]}, ${g} g: ₹${cost(i, g)} <button data-remove="${i}">Remove</button></div>`).join("") + `<h3>Total: ₹${total()}</h3><button data-order>Place order (Cash on Delivery)</button>` : "<p>Your cart is empty. Add a product to start.</p>"],
-  orders: () => ["My orders", orders.map(o => `<div class="item"><b>Order #${o.id}</b><br>${o.date}<br>${o.items.map(esc).join("<br>")}<br>Total: ₹${Number(o.total)}<br>🟤 Placed → ⚪ Packed → ⚪ Shipped → ⚪ Delivered</div>`).join("") || "<p>No orders yet.</p>"],
-  help: () => ["Help", `<div class="item"><b>How do I order?</b><br>Choose a weight, add to cart, save your address, then place the order.</div>
-    <div class="item"><b>How much can I buy?</b><br>Up to ${MAX} g of each product per order.</div>
-    <div class="item"><b>Payment?</b><br>Cash on Delivery. UPI will come later.</div>
-    <div class="item"><b>More help</b><br>Email <a href="mailto:${EMAIL}">${EMAIL}</a></div>`]
-};
-
-function show(v) {
-  view = v;
-  const [title, html] = views[v]();
-  $("#title").textContent = title;
-  $("#body").innerHTML = (v !== "menu" ? '<button data-view="menu">← Menu</button>' : "") + html;
-  document.body.classList.add("open");
-}
-const close = () => document.body.classList.remove("open");
-const count = () => $("#count").textContent = Object.keys(cart).length;
-
-document.addEventListener("click", e => {
-  const b = e.target.closest("button");
-  if (e.target.id === "shade") return close();
-  if (!b) return;
-  const d = b.dataset;
-  if (b.id === "menu") show("menu");
-  else if (b.id === "cartBtn") show("cart");
-  else if (b.id === "close") close();
-  else if (d.view) show(d.view);
-  else if (d.cat) { category = d.cat; products(); }
-  else if (d.add) {
-    const i = d.add, g = Number($("#g" + i).value), now = cart[i] || 0;
-    if (now + g > MAX) return toast("Maximum " + MAX + " g per product. In cart: " + now + " g");
-    if (now + g > P[i][5]) return toast("Not enough stock");
-    cart[i] = now + g; save("bb_cart2", cart); count(); toast("Added to cart");
-  }
-  else if (d.remove) { delete cart[d.remove]; save("bb_cart2", cart); count(); show("cart"); }
-  else if ("logout" in d) { db.auth.signOut().then(() => setUser(null)).then(() => show("menu")); }
-  else if ("order" in d) {
-    if (!address) { show("address"); return toast("Please save your address first"); }
-    orders.unshift({ id: Date.now().toString().slice(-6), date: new Date().toLocaleDateString("en-IN"), items: Object.entries(cart).map(([i, g]) => P[i][0] + ", " + g + " g"), total: total() });
-    cart = {}; save("bb_orders", orders); save("bb_cart2", cart); count(); show("orders"); toast("Demo order placed");
-  }
+function show(v){view=v;const x=views[v]();$("#title").textContent=x[0];$("#body").innerHTML=(v!=="menu"?'<button data-view="menu">← Menu</button>':"")+x[1];document.body.classList.add("open");if(v==="payment")renderQR();if(v==="orders")loadOrders()}
+function close(){document.body.classList.remove("open")}
+document.addEventListener("click",async e=>{
+ const b=e.target.closest("button");if(e.target.id==="shade")return close();if(!b)return;const d=b.dataset;
+ if(b.id==="menu")show("menu");else if(b.id==="cartBtn")show("cart");else if(b.id==="close")close();else if(d.view)show(d.view);else if(d.cat){category=d.cat;products()}
+ else if(d.add){const i=d.add,g=+$("#g"+i).value;if((cart[i]||0)+g>500)return toast("Maximum 500 g per product");if((cart[i]||0)+g>P[i][5])return toast("Not enough stock");cart[i]=(cart[i]||0)+g;save("bb_cart2",cart);count();toast("Added")}
+ else if(d.remove){delete cart[d.remove];save("bb_cart2",cart);count();show("cart")}
+ else if("logout" in d){await db.auth.signOut();user=null;address=null;show("menu")}
+ else if(d.order)placeOrder(d.order);
 });
-
-async function setUser(session) {
-  const u = session && session.user;
-  user = u ? { id: u.id, email: u.email, name: u.user_metadata.name || u.email } : null;
-  address = null;
-  if (!u) return;
-  const { data, error } = await db.from("customers").select().eq("id", u.id).maybeSingle();
-  if (data && data.address) address = { ...data, street: data.address };
-  else if (!data && !error) await db.from("customers").insert({ id: u.id, name: user.name });
-}
-document.addEventListener("submit", async e => {
-  e.preventDefault();
-  if (!db) return toast("Login did not load. Refresh the page.");
-  const kind = e.target.dataset.form;
-  const f = Object.fromEntries(new FormData(e.target));
-  if (kind === "address") {
-    const { street, ...rest } = f;
-    const { error } = await db.from("customers").upsert({ id: user.id, ...rest, address: street });
-    if (error) return toast(error.message);
-    address = f;
-  } else {
-    const { data, error } = kind === "signup"
-      ? await db.auth.signUp({ email: f.email, password: f.password, options: { data: { name: f.name } } })
-      : await db.auth.signInWithPassword({ email: f.email, password: f.password });
-    if (error) return toast(error.message);
-    if (!data.session) return toast("Check your email to confirm your account");
-    await setUser(data.session);
-  }
-  show("menu"); toast("Saved");
+async function setUser(session){const u=session?.user;user=u?{id:u.id,email:u.email,name:u.user_metadata?.name||u.email}:null;address=null;if(!u)return;const {data,error}=await db.from("customers").select("*").eq("id",u.id).maybeSingle();if(error){toast(error.message);return}if(data)address={...data,street:data.address||""};else await db.from("customers").insert({id:u.id,name:user.name});await loadOrders()}
+document.addEventListener("submit",async e=>{
+ if(!e.target.matches("form[data-form]"))return;e.preventDefault();const k=e.target.dataset.form,f=Object.fromEntries(new FormData(e.target));
+ if(k==="utr"){const {error}=await db.rpc("submit_bihari_basket_utr",{p_order_id:+e.target.dataset.id,p_utr:f.utr});if(error)return toast(error.message);toast("Reference submitted; payment is still pending verification.");await loadOrders();show("orders");return}
+ if(k==="address"){const {street,...rest}=f;const {error}=await db.from("customers").upsert({id:user.id,...rest,address:street});if(error)return toast(error.message);address={...f};toast("Address saved");show("cart");return}
+ const {data,error}=k==="signup"?await db.auth.signUp({email:f.email,password:f.password,options:{data:{name:f.name}}}):await db.auth.signInWithPassword({email:f.email,password:f.password});if(error)return toast(error.message);if(!data.session)return toast("Confirm your email, then log in.");await setUser(data.session);show("menu");
 });
-document.addEventListener("change", e => {
-  const i = e.target.dataset.i;
-  if (i) $("#price" + i).textContent = "₹" + cost(i, e.target.value);
-});
-document.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
-$("#search").addEventListener("input", products);
-async function loadProducts() {
-  $("#grid").innerHTML = "<p>Loading products...</p>";
-  try {
-    const res = await fetch(SB_URL + "/rest/v1/products?select=id,name,description,price,stock,image_url,categories(name)&order=id", { headers: { apikey: SB_KEY } });
-    if (!res.ok) throw new Error(await res.text());
-    (await res.json()).forEach(r => {
-      const cat = r.categories.name;
-      const [kind, text] = INFO[r.name] || [cat.toLowerCase(), ""];
-      P[r.id] = [esc(r.name), cat, kind, esc(r.description || text), Number(r.price), r.stock, esc(r.image_url)];
-    });
-    cart = load("bb_cart2", {});
-    for (const i in cart) if (!P[i]) delete cart[i];
-    products();
-    count();
-  } catch (error) {
-    console.error(error);
-    $("#grid").innerHTML = "<p>Products could not load. Check your internet and refresh.</p>";
-  }
+document.addEventListener("change",e=>{const i=e.target.dataset.i;if(i)$("#price"+i).textContent="₹"+cost(i,e.target.value)});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")close()});$("#search").addEventListener("input",products);
+async function placeOrder(method){
+ if(!user){show("login");return toast("Log in first")}if(!address?.street||!address?.mobile||!address?.city||!address?.pin){show("address");return toast("Save complete delivery address first")}if(!Object.keys(cart).length)return toast("Cart is empty");
+ const items=Object.entries(cart).map(([id,grams])=>({product_id:+id,grams:+grams}));
+ const {data,error}=await db.rpc("place_bihari_basket_order",{p_items:items,p_payment_method:method});if(error)return toast(error.message);
+ activePayment=Array.isArray(data)?data[0]:data;cart={};save("bb_cart2",cart);count();if(method==="UPI")show("payment");else{await loadOrders();show("orders");toast("COD order placed")}
 }
-loadProducts();
-if (db) db.auth.getSession().then(({ data }) => setUser(data.session));
+function renderQR(){const amt=Number(activePayment.total).toFixed(2),uri="upi://pay?pa="+encodeURIComponent(UPI)+"&pn="+encodeURIComponent("Bihari Basket")+"&am="+amt+"&cu=INR&tn="+encodeURIComponent("Order "+activePayment.order_id);if(window.QRCode)QRCode.toCanvas($("#upiQr"),uri,{width:210},e=>e&&console.error(e));$("#upiLink").href=uri}
+async function loadOrders(){if(!user){orders=[];return}const {data,error}=await db.from("orders").select("id,status,payment_method,payment_status,total,created_at,order_items(grams,price,products(name))").eq("customer_id",user.id).order("created_at",{ascending:false});if(error){toast(error.message);return}orders=data||[];if(view==="orders"){const x=views.orders();$("#title").textContent=x[0];$("#body").innerHTML='<button data-view="menu">← Menu</button>'+x[1]}}
+async function loadProducts(){try{const r=await fetch(URL+"/rest/v1/products?select=id,name,description,price,stock,image_url,categories(name)&order=id",{headers:{apikey:KEY}});if(!r.ok)throw Error(await r.text());(await r.json()).forEach(x=>{const c=x.categories?.name||"",kind=INFO[x.name]||c.toLowerCase();P[x.id]=[esc(x.name),c,kind,esc(x.description||""),+x.price,+x.stock,esc(x.image_url||"")]});products();count()}catch(e){console.error(e);$("#grid").textContent="Products could not load. Refresh the page."}}
+loadProducts();db.auth.getSession().then(({data,error})=>{if(!error)setUser(data.session)});
 </script>
 </body>
 </html>
