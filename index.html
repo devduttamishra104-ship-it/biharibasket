@@ -112,8 +112,8 @@ form{display:grid;gap:10px}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
 <script>
-const EMAIL="devduttamishra104@gmail.com",UPI="6203971106@fam",URL="https://wymusqzkcggndcorwiez.supabase.co",KEY="sb_publishable_TYGjcnaa1SAf-xYQbOExLw_RMWMpgoU";
-const db=supabase.createClient(URL,KEY),P=[],INFO={"Chana Sattu":"sattu","Jau Chana Sattu":"jau","Plain Makhana":"makhana","Masala Makhana":"masala","Gud Thekua":"thekua","Coconut Thekua":"coconut"};
+const EMAIL="devduttamishra104@gmail.com",UPI="6203971106@fam",SUPABASE_URL="https://wymusqzkcggndcorwiez.supabase.co",KEY="sb_publishable_TYGjcnaa1SAf-xYQbOExLw_RMWMpgoU";
+const db=supabase.createClient(SUPABASE_URL,KEY),P=[],INFO={"Chana Sattu":"sattu","Jau Chana Sattu":"jau","Plain Makhana":"makhana","Masala Makhana":"masala","Gud Thekua":"thekua","Coconut Thekua":"coconut"};
 const $=s=>document.querySelector(s),esc=s=>String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}},save=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
 let cart=load("bb_cart2",{}),user=null,address=null,orders=[],activePayment=null,category="All",view="menu",timer;
